@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f8fa">
+<title>관리자 · 공유 수납함</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body data-page="admin">
+<main class="shell">
+  <header class="topbar">
+    <a class="brand" href="index.html" aria-label="매장 선택으로"><span class="brand-mark" aria-hidden="true">S</span>공유 수납함</a>
+    <a class="text-link" href="index.html">매장으로</a>
+  </header>
+  <div class="breadcrumbs"><a href="index.html">매장</a><span aria-hidden="true">/</span><span>관리자</span></div>
+  <section class="admin-intro"><p class="eyebrow">관리자 페이지</p><h1>물품과 QR을<br>관리합니다.</h1><p class="lead">매장에 물품을 등록하고 물품·보관 위치 QR을 발급합니다.</p></section>
+  <section class="admin-panel">
+    <label class="field-label" for="admin-store">매장</label>
+    <select id="admin-store"></select>
+    <form id="item-form" class="form-grid">
+      <label for="item-name">물품 이름</label><input id="item-name" required maxlength="32" placeholder="예: 전동드릴">
+      <label for="item-slot">지정 반납 위치</label><select id="item-slot"></select>
+      <label for="item-photo">사진 스타일</label><select id="item-photo"><option value="drill">전동드릴</option><option value="hammer">망치</option><option value="wrench">몽키 스패너</option><option value="tape">줄자</option></select>
+      <button class="primary" type="submit">물품 등록</button>
+    </form>
+    <p id="admin-message" class="message" role="status"></p>
+  </section>
+  <section class="admin-section">
+    <div class="section-heading"><div><p class="eyebrow">등록된 물품</p><h2>물품 QR 발급</h2></div></div>
+    <div id="admin-items" class="admin-list"></div>
+  </section>
+  <section class="admin-section">
+    <div class="section-heading"><div><p class="eyebrow">위치 라벨</p><h2>보관 위치 QR 발급</h2></div></div>
+    <div id="admin-slots" class="slot-list"></div>
+  </section>
+  <section class="admin-section sticker-section">
+    <div class="section-heading"><div><p class="eyebrow">한 번에 여러 장</p><h2>스티커 시트 인쇄</h2></div></div>
+    <p class="muted print-help">A4 한 장에 3열 × 8행으로 배치합니다. 라벨지의 칸 수와 여백에 맞게 조절하고, 물품이나 위치별 수량을 늘려 여분 QR도 함께 출력합니다. 각 물품 QR에는 물품명과 지정 위치가, 위치 QR에는 반납 칸 이름이 표시됩니다. 인쇄 설정에서 A4와 100% 크기를 선택하세요.</p>
+    <details class="print-advanced"><summary>고급 설정</summary>
+    <div class="print-settings" aria-label="스티커 용지 설정">
+      <label>열 <input data-print-setting="columns" type="number" min="1" max="6" value="3"></label>
+      <label>행 <input data-print-setting="rows" type="number" min="1" max="12" value="8"></label>
+      <label>위·아래 여백(mm) <input data-print-setting="margin" type="number" min="0" max="30" step="0.5" value="8"></label>
+      <label>가로 간격(mm) <input data-print-setting="gap-x" type="number" min="0" max="15" step="0.5" value="2"></label>
+      <label>세로 간격(mm) <input data-print-setting="gap-y" type="number" min="0" max="15" step="0.5" value="2"></label>
+      <label>좌·우 여백(mm) <input data-print-setting="side-margin" type="number" min="0" max="30" step="0.5" value="8"></label>
+    </div>
+    </details>
+    <div id="print-quantities" class="print-quantities"></div>
+    <div class="print-summary"><p id="print-summary-text" role="status"></p><button id="print-batch" class="primary" type="button">묶음 QR 시트 인쇄</button></div>
+    <div id="print-preview-wrap" class="print-preview-wrap"><p class="eyebrow">첫 장 미리보기</p><div id="print-preview"></div></div>
+  </section>
+  <p class="demo-note">시연용 페이지입니다. 등록 정보는 현재 브라우저에 저장됩니다.</p>
+</main>
+<section id="print-sheet" aria-hidden="true"></section>
+<dialog id="qr-dialog" aria-labelledby="qr-dialog-title">
+  <div class="dialog-content qr-print-area">
+    <button id="close-qr" class="icon-close" aria-label="닫기">닫기</button>
+    <p class="eyebrow">인쇄용 라벨</p><h2 id="qr-dialog-title">QR 발급</h2>
+    <p id="qr-label-name" class="qr-label-name"></p>
+    <label class="qr-quantity-field" for="qr-print-quantity">인쇄 수량 <input id="qr-print-quantity" type="number" min="1" max="100" step="1" value="1"></label>
+    <p id="qr-quantity-summary" class="qr-quantity-summary" role="status"></p>
+    <div id="qr-code" class="qr-code" aria-label="QR 코드"></div>
+    <code id="qr-payload" class="qr-payload"></code>
+    <p id="qr-error" class="error-message" role="status"></p>
+    <button id="print-qr" class="primary action-button">수량만큼 시트 인쇄</button>
+  </div>
+</dialog>
+</body>
+</html>
+
+
+
+
+
+
+
