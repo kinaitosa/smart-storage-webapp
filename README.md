@@ -4,29 +4,26 @@
 
 ## 현재 상태
 
-- 매장 선택, 물품 갤러리, 관리자 페이지, 물품·위치 QR 발급과 A4 스티커 인쇄 화면이 구현되어 있습니다.
-- QR 스캔은 카메라 권한을 요청하며, 카메라를 쓸 수 없을 때 QR 문자열을 직접 입력할 수 있습니다.
-- 물품 상태와 이력은 현재 브라우저 localStorage에 저장됩니다. Firebase 연결과 기기 간 동기화는 아직 없습니다.
-- 세 개의 예시 매장과 시연 데이터를 사용합니다. LED는 제외했고, AI는 필수가 아니며 현재 구현하지 않았습니다.
+- 매장 선택, 사진형 물품 갤러리, 관리자 물품 등록, QR 발급·스캔과 수량별 A4 스티커 인쇄 화면이 있습니다.
+- 데이터는 현재 브라우저 localStorage에만 저장됩니다. Firebase/Firestore 연결과 기기 간 동기화는 아직 없습니다.
+- LED는 제외했습니다. AI 기능은 필수가 아니며 현재 구현하지 않았습니다.
+- 무료 외부 호스팅은 GitHub Pages를 우선 선택했지만, 공개 저장소 전환과 Pages 설정은 아직 하지 않았습니다.
 
-## 화면과 파일
+## 프로젝트 통합 문서
 
-- index.html: 예시 매장 선택
-- gallery.html: 물품 갤러리, 상태 확인, QR 조회·사용·반납
-- admin.html: 물품 등록, QR 발급, 수량별 스티커 시트 인쇄
-- app.js, style.css, 물품-예시.png: 동작·스타일·시연 이미지
+프로젝트 요약, 결정사항, 현재 구현, GitHub Pages 선택, Firebase 향후 작업과 남은 결정을 [프로젝트 통합 현황 문서](docs/프로젝트_통합_현황.md)에서 관리합니다.
 
-## 자료
+## 화면과 코드
 
-- docs/PROJECT_STATUS.md: 진행 현황
-- docs/현재_채팅_요약_및_결정사항.md: 이 채팅의 요약·결정사항
-- docs/WEBAPP_ACCESS.md: 웹앱 접속 및 공개 상태
-- docs/FIREBASE_HANDOFF.md: 팀원용 Firebase 연결 안내
-- docs/추후_결정사항.md: 팀에서 이후 결정할 항목
-- docs/추후_반영사항.md: Firebase 연결 뒤 반영할 저장 작업
-- docs/EXTERNAL_ACCESS.md: 외부 접속 준비
-- 공동 데이터 규칙 초안.md: ID·필드·상태·QR 규칙
+- index.html: 매장 선택
+- gallery.html: 물품 갤러리와 QR 사용·반납
+- admin.html: 물품 등록과 QR 인쇄
+- app.js, style.css, 물품-예시.png: 동작·스타일·이미지
 
-## GitHub와 외부 접속
+## 저장소와 공개 사이트
 
-프로젝트 파일과 안내 문서를 비공개 저장소 https://github.com/kinaitosa/smart-storage-webapp 의 main 브랜치에 올렸습니다. GitHub에는 소스가 있으며, 현재 실행 가능한 공개 웹 주소는 아직 없습니다. Firebase Hosting 배포와 Firestore 연결은 별도로 진행해야 합니다.
+저장소: https://github.com/kinaitosa/smart-storage-webapp
+
+GitHub Pages 예상 주소: https://kinaitosa.github.io/smart-storage-webapp/
+
+예상 주소는 아직 활성화되지 않았습니다. GitHub Free에서 Pages를 쓰려면 저장소를 공개하고 main 브랜치 루트를 게시 원본으로 설정해야 합니다.
