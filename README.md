@@ -16,17 +16,17 @@
 - admin.html: 물품 등록, QR 발급, 수량별 스티커 시트 인쇄
 - app.js, style.css, 물품-예시.png: 동작·스타일·시연 이미지
 
-카메라 QR 스캔은 브라우저의 보안 연결 조건을 따릅니다. Firebase Hosting으로 외부 배포하면 HTTPS 주소를 사용할 수 있지만, Hosting만으로 Firebase 데이터 연동이나 기기 간 공유가 생기지는 않습니다.
-
 ## 자료
 
 - docs/PROJECT_STATUS.md: 진행 현황
+- docs/현재_채팅_요약_및_결정사항.md: 이 채팅의 요약·결정사항
+- docs/WEBAPP_ACCESS.md: 웹앱 접속 및 공개 상태
 - docs/FIREBASE_HANDOFF.md: 팀원용 Firebase 연결 안내
 - docs/추후_결정사항.md: 팀에서 이후 결정할 항목
 - docs/추후_반영사항.md: Firebase 연결 뒤 반영할 저장 작업
 - docs/EXTERNAL_ACCESS.md: 외부 접속 준비
 - 공동 데이터 규칙 초안.md: ID·필드·상태·QR 규칙
 
-## GitHub
+## GitHub와 외부 접속
 
-비공개 저장소 https://github.com/kinaitosa/smart-storage-webapp 에 웹앱 코드·이미지·Firebase 준비 문서를 main 브랜치에 업로드했습니다. Firebase Hosting 공개 배포와 Firestore 연결은 아직 하지 않았습니다.
+프로젝트 파일과 안내 문서를 비공개 저장소 https://github.com/kinaitosa/smart-storage-webapp 의 main 브랜치에 올렸습니다. GitHub에는 소스가 있으며, 현재 실행 가능한 공개 웹 주소는 아직 없습니다. Firebase Hosting 배포와 Firestore 연결은 별도로 진행해야 합니다.
