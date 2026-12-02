@@ -29,4 +29,4 @@
 
 ## GitHub
 
-비공개 저장소 https://github.com/kinaitosa/smart-storage-webapp 를 만들었지만 현재 비어 있습니다. 이 폴더의 파일은 업로드하지 않았습니다. 실제 업로드는 별도 지시 후 진행합니다.
+비공개 저장소 https://github.com/kinaitosa/smart-storage-webapp 에 웹앱 코드·이미지·Firebase 준비 문서를 main 브랜치에 업로드했습니다. Firebase Hosting 공개 배포와 Firestore 연결은 아직 하지 않았습니다.

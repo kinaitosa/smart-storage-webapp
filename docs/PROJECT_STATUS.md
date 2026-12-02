@@ -23,8 +23,8 @@ QR 코드 기반 공유 수납함 웹앱으로 물품 조회, 사용 시작 기�
 
 ## GitHub·Hosting
 
-- 비공개 저장소 https://github.com/kinaitosa/smart-storage-webapp 가 생성됐으나 빈 상태입니다.
-- 로컬 폴더는 아직 Git으로 초기화·연결하지 않았고 파일 업로드도 하지 않았습니다. 실제 업로드는 별도 지시 후 진행합니다.
+- 비공개 저장소 https://github.com/kinaitosa/smart-storage-webapp 에 웹앱 코드·이미지·준비 문서 16개를 main 브랜치에 올렸습니다.
+- 로컬 폴더는 Git 초기화와 origin 연결이 완료됐으며 첫 커밋이 원격에 푸시됐습니다.
 - firebase.json에 Hosting 준비 설정을 추가합니다. Firebase 프로젝트 연결과 실제 공개 배포는 하지 않았습니다.
 - 김우진님은 사용자가 별도로 GitHub 저장소에 초대했습니다. 초대 수락 여부는 확인되지 않았습니다.
 
