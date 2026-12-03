@@ -1,9 +1,9 @@
 "use strict";
 
 const stores = [
-  {id: "workshop", name: "공유 공방", category: "공구와 작업 장비", slotLabels: ["A-01", "A-02"], position: "0% 0%"},
-  {id: "garage", name: "공유 정비 공간", category: "정비 도구와 소모품", slotLabels: ["B-01", "B-02"], position: "0% 100%"},
-  {id: "school-lab", name: "학교 실습실", category: "수업용 공구와 장비", slotLabels: ["C-01", "C-02"], position: "100% 0%"},
+  {id: "workshop", name: "공유 공방 A", category: "공구와 작업 장비", slotLabels: ["A-01", "A-02"], position: "0% 0%"},
+  {id: "garage", name: "레고 카페 B", category: "레고 블록과 조립 세트", slotLabels: ["B-01", "B-02"], position: "0% 100%"},
+  {id: "school-lab", name: "보드게임 카페 C", category: "보드게임과 게임 구성품", slotLabels: ["C-01", "C-02"], position: "100% 0%"},
 ];
 const photoPositions = {drill: "0% 0%", hammer: "100% 0%", wrench: "0% 100%", tape: "100% 100%"};
 const statusLabels = {available: "보관 중", in_use: "사용 중"};
