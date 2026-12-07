@@ -2,31 +2,37 @@
 
 공유 공간의 물품을 사진으로 찾고, QR 코드로 사용 시작과 지정 반납 위치를 확인하는 시연용 웹앱입니다.
 
-## 현재 상태
+## 현재 공개 상태
 
-- 매장 선택, 사진형 물품 갤러리, 관리자 물품 등록, QR 발급·스캔과 수량별 A4 스티커 인쇄 화면이 있습니다.
-- 시연 매장 예시: 공유 공방 A, 레고 카페 B, 보드게임 카페 C.
-- 데이터는 현재 브라우저 localStorage에만 저장됩니다. Firebase/Firestore 연결과 기기 간 동기화는 아직 없습니다.
-- LED는 제외했습니다. AI 기능은 필수가 아니며 현재 구현하지 않았습니다.
-- 무료 외부 호스팅은 GitHub Pages를 우선 선택했지만, 공개 저장소 전환과 Pages 설정은 아직 하지 않았습니다.
+- 공개 사이트: https://kinaitosa.github.io/smart-storage-webapp/
+- 공개 저장소: https://github.com/kinaitosa/smart-storage-webapp
+- 현재 `main`과 Pages에는 Firebase 연동 전의 `localStorage` 버전이 있습니다.
+- Firebase 로그인·Firestore 버전은 PR #2에서 검토 중이며, Pages 빌드 배포 설정과 웹 앱 설정을 확인한 뒤 반영합니다.
+- 2026-12-07 로컬에서 PR 브랜치 빌드와 Auth·Firestore 에뮬레이터 검증을 통과했습니다.
 
-## 프로젝트 통합 문서
+프로젝트 결정·테스트 결과·현재 구현은 [프로젝트 통합 현황](docs/프로젝트_통합_현황.md)을 참고하세요.  
+담당별 최신 실행 항목은 [2026-12-07 작업지시서](docs/2026-12-07_다음_작업지시서.md)를 참고하세요.
 
-프로젝트 요약, 결정사항, 현재 구현, GitHub Pages 선택, Firebase 향후 작업과 남은 결정을 [프로젝트 통합 현황 문서](docs/프로젝트_통합_현황.md)에서 관리합니다.
+## 화면
 
-단계별 실행 순서, 팀 결정 항목, Codex 담당 작업과 시연 완료 기준은 [남은 작업 지시서](docs/남은_작업_지시서.md)를 참고하세요.
+- `index.html`: 매장 선택
+- `gallery.html`: 물품 갤러리, QR 사용·반납
+- `admin.html`: 관리자 물품 등록과 QR 발급·인쇄
 
-## 화면과 코드
+## Firebase 연동 PR 로컬 실행
 
-- index.html: 매장 선택
-- gallery.html: 물품 갤러리와 QR 사용·반납
-- admin.html: 물품 등록과 QR 인쇄
-- app.js, style.css, 물품-예시.png: 동작·스타일·이미지
+PR 브랜치 `codex/firebase-auth-firestore`에서 Node.js 22.12 이상으로 실행합니다. 실제 Firebase 설정을 연결할 때는 `.env.example`을 `.env.local`로 복사해 설정합니다. `.env.local`과 비밀번호·서비스 계정 키·로그인 토큰은 커밋하지 않습니다.
 
-## 저장소와 공개 사이트
+```sh
+npm ci
+npm run dev
+npm run build
+```
 
-저장소: https://github.com/kinaitosa/smart-storage-webapp
+에뮬레이터 검증은 Firebase CLI와 Java 21 이상이 있는 환경에서 실행합니다.
 
-GitHub Pages 예상 주소: https://kinaitosa.github.io/smart-storage-webapp/
+```sh
+npx firebase-tools emulators:exec --project demo-smart-storage-webapp --only auth,firestore "node scripts/test-demo.mjs"
+```
 
-예상 주소는 아직 활성화되지 않았습니다. GitHub Free에서 Pages를 쓰려면 저장소를 공개하고 main 브랜치 루트를 게시 원본으로 설정해야 합니다.
+Firebase 웹 앱 설정과 `VITE_` 계정 매핑은 공개 프런트엔드 코드에 포함될 수 있으므로 시연용 계정만 사용합니다.
