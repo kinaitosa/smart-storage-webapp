@@ -1,0 +1,141 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function member(uid) {
+      return /databases/$(database)/documents/members/$(uid);
+    }
+
+    function canCirculate(storeId) {
+      return request.auth != null &&
+        (get(member(request.auth.uid)).data.role == 'member' || manages(storeId));
+    }
+
+    function manages(storeId) {
+      return request.auth != null &&
+        get(member(request.auth.uid)).data.role == 'manager' &&
+        get(member(request.auth.uid)).data.storeId == storeId;
+    }
+
+    function itemPath(storeId, itemId) {
+      return /databases/$(database)/documents/stores/$(storeId)/items/$(itemId);
+    }
+
+    function loanPath(storeId, itemId) {
+      return /databases/$(database)/documents/stores/$(storeId)/loans/$(itemId);
+    }
+
+    function eventPath(storeId, requestId) {
+      return /databases/$(database)/documents/stores/$(storeId)/events/$(requestId);
+    }
+
+    function receiptPath(uid, requestId) {
+      return /databases/$(database)/documents/members/$(uid)/receipts/$(requestId);
+    }
+
+    function slotExists(storeId, slotId) {
+      return slotId is string && slotId.matches('[a-z0-9-]{1,80}') &&
+        exists(/databases/$(database)/documents/stores/$(storeId)/slots/$(slotId));
+    }
+
+    function validRequestId(id) {
+      return id is string && id.matches('[a-f0-9-]{36}');
+    }
+
+    function validItem(storeId) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['storeId', 'name', 'photoKey', 'homeSlotId', 'status', 'lastRequestId']) &&
+        data.keys().hasOnly(['storeId', 'name', 'photoKey', 'homeSlotId', 'status', 'lastRequestId']) &&
+        data.storeId == storeId && data.name is string &&
+        data.name.size() > 0 && data.name.size() <= 32 &&
+        data.photoKey in ['drill', 'hammer', 'wrench', 'tape'] &&
+        slotExists(storeId, data.homeSlotId);
+    }
+
+    function changedItemStatus(storeId, itemId) {
+      let after = request.resource.data;
+      let event = getAfter(eventPath(storeId, after.lastRequestId)).data;
+      return validRequestId(after.lastRequestId) && after.lastRequestId != resource.data.lastRequestId &&
+        after.diff(resource.data).affectedKeys().hasOnly(['status', 'lastRequestId']) &&
+        event.itemId == itemId && event.userId == request.auth.uid && event.createdAt == request.time &&
+        ((resource.data.status == 'available' && after.status == 'in_use' && event.type == 'checked_out') ||
+         (resource.data.status == 'in_use' && after.status == 'available' && event.type == 'returned'));
+    }
+
+    function validTransition(storeId, requestId, event) {
+      let item = itemPath(storeId, event.itemId);
+      let before = get(item).data;
+      let after = getAfter(item).data;
+      let loan = loanPath(storeId, event.itemId);
+      return (event.type == 'checked_out' && event.slotId == null &&
+          before.status == 'available' && after.status == 'in_use' && after.lastRequestId == requestId &&
+          !exists(loan) && getAfter(loan).data.borrowerUid == request.auth.uid) ||
+        (event.type == 'returned' && before.status == 'in_use' && event.slotId == before.homeSlotId &&
+          slotExists(storeId, event.slotId) && after.status == 'available' && after.lastRequestId == requestId &&
+          get(loan).data.borrowerUid == request.auth.uid && !existsAfter(loan)) ||
+        (event.type == 'wrong_slot' && before.status == 'in_use' && event.slotId != before.homeSlotId &&
+          slotExists(storeId, event.slotId) && before == after &&
+          get(loan).data.borrowerUid == request.auth.uid);
+    }
+
+    function validEvent(storeId, requestId) {
+      let event = request.resource.data;
+      let receipt = getAfter(receiptPath(request.auth.uid, requestId)).data;
+      return validRequestId(requestId) &&
+        event.keys().hasAll(['itemId', 'type', 'slotId', 'userId', 'createdAt']) &&
+        event.keys().hasOnly(['itemId', 'type', 'slotId', 'userId', 'createdAt']) &&
+        event.itemId is string && event.itemId.matches('[a-z0-9-]{1,80}') &&
+        event.userId == request.auth.uid && event.createdAt == request.time &&
+        receipt.storeId == storeId && receipt.createdAt == request.time &&
+        validTransition(storeId, requestId, event);
+    }
+
+    match /members/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+
+      match /receipts/{requestId} {
+        allow get: if request.auth != null && request.auth.uid == uid;
+        allow create: if request.auth != null && request.auth.uid == uid && validRequestId(requestId) &&
+          request.resource.data.keys().hasOnly(['storeId', 'createdAt']) &&
+          request.resource.data.storeId is string &&
+          request.resource.data.storeId.matches('[a-z0-9-]{1,60}') &&
+          request.resource.data.createdAt == request.time &&
+          getAfter(eventPath(request.resource.data.storeId, requestId)).data.userId == uid &&
+          getAfter(eventPath(request.resource.data.storeId, requestId)).data.createdAt == request.time;
+      }
+    }
+
+    match /stores/{storeId} {
+      allow read: if true;
+
+      match /slots/{slotId} {
+        allow read: if true;
+      }
+
+      match /items/{itemId} {
+        allow read: if true;
+        allow create: if manages(storeId) && itemId.matches('[a-z0-9-]{1,80}') && validItem(storeId) &&
+          request.resource.data.status == 'available' && request.resource.data.lastRequestId == null;
+        allow update: if (manages(storeId) && validItem(storeId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'photoKey', 'homeSlotId']) &&
+          (resource.data.status == 'available' || request.resource.data.homeSlotId == resource.data.homeSlotId)) ||
+          (canCirculate(storeId) && changedItemStatus(storeId, itemId));
+      }
+
+      match /loans/{itemId} {
+        allow get: if canCirculate(storeId) && resource.data.borrowerUid == request.auth.uid;
+        allow create: if canCirculate(storeId) && request.resource.data.keys().hasOnly(['borrowerUid']) &&
+          request.resource.data.borrowerUid == request.auth.uid &&
+          get(itemPath(storeId, itemId)).data.status == 'available' &&
+          getAfter(itemPath(storeId, itemId)).data.status == 'in_use';
+        allow delete: if canCirculate(storeId) && resource.data.borrowerUid == request.auth.uid &&
+          get(itemPath(storeId, itemId)).data.status == 'in_use' &&
+          getAfter(itemPath(storeId, itemId)).data.status == 'available';
+      }
+
+      match /events/{requestId} {
+        allow read: if manages(storeId);
+        allow create: if canCirculate(storeId) && validEvent(storeId, requestId);
+      }
+    }
+  }
+}

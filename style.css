@@ -135,3 +135,8 @@ dialog .product-photo{width:min(100%,280px);margin-inline:auto}
 .qr-quantity-field input{width:110px!important;text-align:center}
 .qr-quantity-summary{margin:8px 0 12px;color:var(--muted);font-size:.9rem}
 
+[hidden]{display:none!important}
+.account-bar,.admin-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:.55rem}
+.account-bar [role=status]{font-size:.85rem}
+.login-form{display:grid;gap:.6rem}
+.form-grid{border:0;margin-inline:0;padding:0;min-width:0}
