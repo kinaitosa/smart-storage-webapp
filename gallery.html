@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f7f8fa">
 <title>물품 갤러리 · 공유 수납함</title>
 <link rel="stylesheet" href="style.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jsqr/1.4.0/jsQR.min.js" defer></script>
+<script src="vendor/jsQR.min.js" defer></script>
 <script type="module" src="app.js"></script>
 </head>
 <body data-page="gallery">
@@ -43,7 +43,7 @@
   <form id="qr-form" class="dialog-content">
     <button id="close-qr" class="icon-close" type="button">닫기</button>
     <p class="eyebrow">QR 스캔 시연</p><h2 id="qr-title">QR 입력</h2>
-    <div class="camera-box"><video id="qr-camera" playsinline muted aria-label="QR 스캔 카메라"></video><p id="camera-status" role="status">카메라를 열어 QR을 스캔합니다.</p><button id="retry-camera" class="secondary-button" type="button">카메라 다시 열기</button></div><label for="qr-value">직접 입력</label>
+    <div class="camera-box"><video id="qr-camera" autoplay playsinline muted aria-label="QR 스캔 카메라"></video><p id="camera-status" role="status">카메라를 열어 QR을 스캔합니다.</p><button id="retry-camera" class="secondary-button" type="button">카메라 다시 열기</button></div><label for="qr-value">직접 입력</label>
     <input id="qr-value" required autocomplete="off" autocapitalize="none" spellcheck="false">
     <div id="qr-examples" class="example-buttons"></div>
     <p id="qr-error" class="error-message" role="alert"></p>
