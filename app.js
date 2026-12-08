@@ -30,6 +30,7 @@ let barcodeDetector;
 let scannerCanvas;
 let scannerContext;
 let cameraSession = 0;
+let cameraResumeAt = 0;
 
 function defaultItems() {
   const exampleByStore = [
@@ -192,8 +193,51 @@ function renderDetail(message) {
   byId("history").replaceChildren(...rows);
 }
 
+function isInAppBrowser() {
+  return /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\/|BAND/i.test(navigator.userAgent ?? "");
+}
+
+function initJsQrScanner() {
+  if (typeof jsQR !== "function") return false;
+  if (!scannerCanvas) scannerCanvas = document.createElement("canvas");
+  scannerContext = scannerCanvas.getContext("2d", {willReadFrequently: true});
+  return Boolean(scannerContext);
+}
+
+async function initQrDecoder() {
+  barcodeDetector = undefined;
+  scannerContext = undefined;
+  if ("BarcodeDetector" in window) {
+    try {
+      const supported = typeof BarcodeDetector.getSupportedFormats === "function"
+        ? await BarcodeDetector.getSupportedFormats()
+        : ["qr_code"];
+      if (supported.includes("qr_code")) {
+        barcodeDetector = new BarcodeDetector({formats: ["qr_code"]});
+        return true;
+      }
+    } catch {}
+  }
+  return initJsQrScanner();
+}
+
+async function requestCameraStream() {
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {facingMode: {ideal: "environment"}},
+    });
+  } catch (error) {
+    if (error?.name === "NotAllowedError" || error?.name === "PermissionDeniedError" || error?.name === "SecurityError") {
+      throw error;
+    }
+    return navigator.mediaDevices.getUserMedia({audio: false, video: true});
+  }
+}
+
 function stopCamera() {
   cameraSession += 1;
+  cameraResumeAt = 0;
   if (cameraFrame) cancelAnimationFrame(cameraFrame);
   cameraFrame = undefined;
   if (cameraStream) {
@@ -201,6 +245,7 @@ function stopCamera() {
     cameraStream = undefined;
   }
   barcodeDetector = undefined;
+  scannerContext = undefined;
   const video = byId("qr-camera");
   if (video) video.srcObject = null;
 }
@@ -211,30 +256,32 @@ async function startCamera() {
   const video = byId("qr-camera");
   const status = byId("camera-status");
   if (!video || !status) return;
+  if (!window.isSecureContext) {
+    status.textContent = "보안 연결(HTTPS)에서만 카메라를 열 수 있습니다. 공개 HTTPS 주소로 접속하거나 QR 문자열을 직접 입력해 주세요.";
+    return;
+  }
   if (!navigator.mediaDevices?.getUserMedia) {
-    status.textContent = "현재 페이지에서는 카메라를 열 수 없습니다. QR 문자열을 직접 입력해 주세요.";
+    status.textContent = isInAppBrowser()
+      ? "현재 앱 내 브라우저에서는 카메라를 열 수 없습니다. Safari 또는 Chrome에서 열어 주세요."
+      : "현재 페이지에서는 카메라를 열 수 없습니다. QR 문자열을 직접 입력해 주세요.";
     return;
   }
   try {
     status.textContent = "카메라 권한을 확인하고 있습니다.";
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {facingMode: {ideal: "environment"}},
-    });
+    const stream = await requestCameraStream();
     if (session !== cameraSession) {
       stream.getTracks().forEach((track) => track.stop());
       return;
     }
     cameraStream = stream;
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute("playsinline", "");
     video.srcObject = cameraStream;
     await video.play();
-    if ("BarcodeDetector" in window) {
-      barcodeDetector = new BarcodeDetector({formats: ["qr_code"]});
-    } else if (typeof jsQR === "function") {
-      const canvas = document.createElement("canvas");
-      scannerContext = canvas.getContext("2d", {willReadFrequently: true});
-      scannerCanvas = canvas;
-    } else {
+    const decoderReady = await initQrDecoder();
+    if (session !== cameraSession) return;
+    if (!decoderReady) {
       status.textContent = "자동 QR 읽기 기능을 불러오지 못했습니다. 문자열을 직접 입력해 주세요.";
       stopCamera();
       return;
@@ -243,39 +290,63 @@ async function startCamera() {
     cameraFrame = requestAnimationFrame(() => scanCamera(session));
   } catch (error) {
     if (session !== cameraSession) return;
-    if (cameraStream) {
-      cameraStream.getTracks().forEach((track) => track.stop());
-      cameraStream = undefined;
-    }
-    video.srcObject = null;
-    barcodeDetector = undefined;
-    scannerContext = undefined;
-    scannerCanvas = undefined;
-    if (error.name === "NotAllowedError" || error.name === "PermissionDeniedError") {
-      status.textContent = "카메라 권한을 허용하면 QR을 스캔할 수 있습니다. 권한을 거부했다면 브라우저 설정에서 허용한 뒤 다시 눌러 주세요.";
-    } else if (error.name === "NotFoundError") {
+    stopCamera();
+    if (error?.name === "NotAllowedError" || error?.name === "PermissionDeniedError") {
+      status.textContent = isInAppBrowser()
+        ? "앱 내 브라우저에서 카메라 권한이 차단됐을 수 있습니다. Safari 또는 Chrome에서 열거나 권한을 허용해 주세요."
+        : "카메라 권한을 허용하면 QR을 스캔할 수 있습니다. 권한을 거부했다면 브라우저 설정에서 허용한 뒤 다시 눌러 주세요.";
+    } else if (error?.name === "NotFoundError") {
       status.textContent = "사용할 카메라를 찾지 못했습니다. QR 문자열을 직접 입력해 주세요.";
+    } else if (error?.name === "NotReadableError") {
+      status.textContent = "다른 앱에서 카메라를 사용 중이거나 접근할 수 없습니다. 잠시 후 다시 시도하거나 직접 입력해 주세요.";
+    } else if (error?.name === "OverconstrainedError") {
+      status.textContent = "카메라 설정을 맞추지 못했습니다. 카메라 다시 열기를 누르거나 직접 입력해 주세요.";
+    } else if (error?.name === "SecurityError") {
+      status.textContent = "보안 정책으로 카메라를 열 수 없습니다. Safari 또는 Chrome의 HTTPS 페이지에서 접속해 주세요.";
     } else {
-      status.textContent = "카메라를 시작하지 못했습니다. QR 문자열을 직접 입력해 주세요.";
+      const code = error?.name ? " (" + error.name + ")" : "";
+      status.textContent = isInAppBrowser()
+        ? "앱 내 브라우저에서 카메라를 시작하지 못했습니다" + code + ". Safari 또는 Chrome에서 열어 주세요."
+        : "카메라를 시작하지 못했습니다" + code + ". QR 문자열을 직접 입력해 주세요.";
     }
   }
 }
 
 async function scanCamera(session) {
   if (session !== cameraSession || !cameraStream) return;
+  if (Date.now() < cameraResumeAt) {
+    cameraFrame = requestAnimationFrame(() => scanCamera(session));
+    return;
+  }
+  const video = byId("qr-camera");
+  if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+    cameraFrame = requestAnimationFrame(() => scanCamera(session));
+    return;
+  }
   let value;
   try {
-    const video = byId("qr-camera");
     if (barcodeDetector) {
-      const results = await barcodeDetector.detect(video);
-      if (session !== cameraSession) return;
-      value = results[0]?.rawValue;
-    } else if (scannerContext && scannerCanvas && video.videoWidth) {
-      scannerCanvas.width = video.videoWidth;
-      scannerCanvas.height = video.videoHeight;
+      try {
+        const results = await barcodeDetector.detect(video);
+        if (session !== cameraSession) return;
+        value = results[0]?.rawValue;
+      } catch {
+        if (session !== cameraSession) return;
+        barcodeDetector = undefined;
+        if (initJsQrScanner()) {
+          cameraFrame = requestAnimationFrame(() => scanCamera(session));
+          return;
+        }
+        throw new Error("QR detector failed");
+      }
+    } else if (scannerContext && scannerCanvas) {
+      const maxWidth = 640;
+      const scale = video.videoWidth > maxWidth ? maxWidth / video.videoWidth : 1;
+      scannerCanvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+      scannerCanvas.height = Math.max(1, Math.round(video.videoHeight * scale));
       scannerContext.drawImage(video, 0, 0, scannerCanvas.width, scannerCanvas.height);
       const frame = scannerContext.getImageData(0, 0, scannerCanvas.width, scannerCanvas.height);
-      value = jsQR(frame.data, frame.width, frame.height, {inversionAttempts: "dontInvert"})?.data;
+      value = jsQR(frame.data, frame.width, frame.height, {inversionAttempts: "attemptBoth"})?.data;
     }
   } catch {
     if (session !== cameraSession) return;
@@ -284,20 +355,19 @@ async function scanCamera(session) {
     return;
   }
   if (value) {
-    stopCamera();
-    processGalleryQr(value);
-    return;
+    const handled = processGalleryQr(value);
+    if (session !== cameraSession || !cameraStream) return;
+    if (!handled) cameraResumeAt = Date.now() + 1500;
   }
   cameraFrame = requestAnimationFrame(() => scanCamera(session));
 }
-function openQr(step) {
+function openQr(step, {keepCamera = false} = {}) {
   scanStep = step;
   const forSlot = step === "return-slot";
   const examples = byId("qr-examples");
   byId("qr-title").textContent = forSlot ? "반납 위치 QR 스캔" : "물품 QR 스캔";
   byId("qr-value").value = "";
   byId("qr-error").textContent = "";
-  byId("camera-status").textContent = "카메라를 열어 QR을 스캔합니다.";
   examples.replaceChildren();
   const entries = forSlot ? slotsFor(activeStore).map((slot) => [slot.id, slot.label]) :
     (step === "find" ? inventory.items.filter((item) => item.storeId === activeStore.id) : [selectedItem])
@@ -314,6 +384,12 @@ function openQr(step) {
   }
   const dialog = byId("qr-dialog");
   if (!dialog.open) dialog.showModal();
+  if (keepCamera && cameraStream) {
+    cameraResumeAt = Date.now() + 900;
+    byId("camera-status").textContent = "물품 QR을 확인했습니다. 반납 위치 QR을 화면 안에 맞춰 주세요.";
+    return;
+  }
+  byId("camera-status").textContent = "카메라를 열어 QR을 스캔합니다.";
   startCamera();
 }
 function recordEvent(item, type, status, slotId = null) {
@@ -347,30 +423,35 @@ function processGalleryQr(value) {
         recordEvent(selectedItem, "wrong_slot", "in_use", id);
         checkedSlot = null;
       }
+      stopCamera();
       byId("qr-dialog").close();
       renderDetail(isHome ? "지정 위치가 맞습니다. 물품을 놓고 반납을 완료해 주세요." :
         "지정 반납 위치는 " + slotById(selectedItem.homeSlotId)?.label + "입니다.");
-      return;
+      return true;
     }
     const item = kind === "item" ? inventory.items.find((entry) =>
       entry.id === id && entry.storeId === activeStore.id) : undefined;
     if (!item) throw new Error("이 매장에 등록된 물품 QR을 입력해 주세요.");
     if (scanStep === "find") {
+      stopCamera();
       byId("qr-dialog").close();
       showDetail(item);
-      return;
+      return true;
     }
     if (item.id !== selectedItem.id) throw new Error("선택한 물품의 QR을 입력해 주세요.");
     if (scanStep === "return-item") {
-      openQr("return-slot");
-      return;
+      openQr("return-slot", {keepCamera: true});
+      return true;
     }
     recordEvent(item, "checked_out", "in_use");
+    stopCamera();
     byId("qr-dialog").close();
     renderDetail("사용 시작을 기록했습니다.");
+    return true;
   } catch (error) {
     byId("qr-error").textContent = error.message;
     byId("camera-status").textContent = "QR을 확인하지 못했습니다. 다시 스캔하거나 문자열을 직접 입력해 주세요.";
+    return false;
   }
 }
 
@@ -386,7 +467,9 @@ function setupGallery() {
   renderGallery();
   byId("scan").addEventListener("click", () => openQr("find"));
   byId("qr-form").addEventListener("submit", handleGalleryQr);
-  byId("qr-dialog").addEventListener("close", stopCamera);
+  byId("qr-dialog").addEventListener("close", () => {
+    if (!byId("qr-dialog").open) stopCamera();
+  });
   byId("retry-camera").addEventListener("click", startCamera);
   byId("item-action").addEventListener("click", () => {
     if (checkedSlot) {
