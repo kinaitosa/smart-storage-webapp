@@ -7,6 +7,64 @@ import {
 } from "./firestore-data.js";
 
 const photoPositions = {drill: "0% 0%", hammer: "100% 0%", wrench: "0% 100%", tape: "100% 100%"};
+const storePhotoCatalog = {
+  workshop: {
+    labels: {drill: "전동드릴", hammer: "망치", wrench: "몽키 스패너", tape: "줄자"},
+  },
+  garage: {
+    cover: "images/lego-frozen.jpg",
+    images: {
+      drill: "images/lego-frozen.jpg",
+      hammer: "images/lego-cinderella.jpg",
+      wrench: "images/lego-ninjago.jpg",
+      tape: "images/lego-starwars.jpg",
+    },
+    labels: {drill: "겨울왕국", hammer: "신데렐라", wrench: "닌자고", tape: "스타워즈"},
+  },
+  "school-lab": {
+    cover: "images/board-rummikub.jpg",
+    images: {
+      drill: "images/board-bang.jpg",
+      hammer: "images/board-rummikub.jpg",
+      wrench: "images/board-uno.jpg",
+      tape: "images/board-halligalli.jpg",
+    },
+    labels: {drill: "뱅!", hammer: "루미큐브", wrench: "우노", tape: "할리갈리"},
+  },
+};
+
+function applyPhotoImage(element, imageUrl, fallbackPosition) {
+  if (imageUrl) {
+    element.style.backgroundImage = 'url("' + imageUrl + '")';
+    element.style.backgroundSize = "contain";
+    element.style.backgroundPosition = "center";
+    element.style.backgroundColor = "#ffffff";
+  } else {
+    element.style.backgroundImage = "";
+    element.style.backgroundSize = "";
+    element.style.backgroundColor = "";
+    element.style.backgroundPosition = fallbackPosition;
+  }
+}
+
+function applyItemPhoto(element, storeId, photoKey) {
+  const imageUrl = storePhotoCatalog[storeId]?.images?.[photoKey];
+  applyPhotoImage(element, imageUrl, photoPositions[photoKey] ?? photoPositions.drill);
+}
+
+function applyStorePhoto(element, store) {
+  const coverUrl = storePhotoCatalog[store.id]?.cover;
+  applyPhotoImage(element, coverUrl, store.position ?? "0% 0%");
+}
+
+function renderPhotoOptions(storeId) {
+  const photoSelect = byId("item-photo");
+  if (!photoSelect) return;
+  const labels = storePhotoCatalog[storeId]?.labels ?? storePhotoCatalog.workshop.labels;
+  for (const option of photoSelect.options) {
+    if (labels[option.value]) option.textContent = labels[option.value];
+  }
+}
 const statusLabels = {available: "보관 중", in_use: "사용 중"};
 const eventLabels = {checked_out: "사용 시작", returned: "정상 반납", wrong_slot: "다른 위치 스캔"};
 const byId = (id) => document.getElementById(id);
@@ -119,7 +177,7 @@ function renderStores(stores) {
     link.href = "gallery.html?store=" + encodeURIComponent(store.id);
     const image = document.createElement("span");
     image.className = "store-photo";
-    image.style.backgroundPosition = store.position;
+    applyStorePhoto(image, store);
     const content = document.createElement("span");
     content.className = "store-card-copy";
     const eyebrow = document.createElement("span");
@@ -152,7 +210,7 @@ function renderGallery() {
     tile.className = "item-card";
     const image = document.createElement("span");
     image.className = "product-photo";
-    image.style.backgroundPosition = photoPositions[item.photoKey] ?? photoPositions.drill;
+    applyItemPhoto(image, item.storeId ?? activeStore?.id, item.photoKey);
     const copy = document.createElement("span");
     copy.className = "item-card-copy";
     const name = document.createElement("strong");
@@ -179,7 +237,7 @@ function renderDetail(message) {
   const item = selectedItem;
   const status = itemStatus(item);
   const homeSlot = slotById(item.homeSlotId);
-  byId("detail-photo").style.backgroundPosition = photoPositions[item.photoKey] ?? photoPositions.drill;
+  applyItemPhoto(byId("detail-photo"), item.storeId ?? activeStore?.id, item.photoKey);
   byId("detail-title").textContent = item.name;
   byId("detail-meta").textContent = statusLabels[status] + " · 지정 위치 " + (homeSlot?.label ?? "위치 미등록");
   if (message !== undefined) byId("detail-result").textContent = message;
@@ -857,6 +915,7 @@ function renderHistory(events) {
 }
 
 function renderAdmin() {
+  renderPhotoOptions(activeStore?.id);
   const slotSelect = byId("item-slot");
   slotSelect.replaceChildren();
   for (const slot of slots) {
