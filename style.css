@@ -64,6 +64,7 @@ dialog .product-photo{width:min(100%,280px);margin-inline:auto}
 .camera-box p{margin:10px 0;color:var(--muted);font-size:.9rem;line-height:1.5}
 .camera-box button{width:100%}.example-buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .error-message{color:#9b2525;margin:10px 0}
+.message.is-warning,.error-message.is-warning{background:#fef2f2;border:1px solid #f1b8b8;color:#9b2525;padding:10px 12px;border-radius:10px;font-weight:650}
 .admin-intro{margin-bottom:28px}
 .admin-panel{background:#fff;border:1px solid var(--line);border-radius:17px;padding:20px;margin-bottom:34px;max-width:690px}
 .field-label{margin-top:0}

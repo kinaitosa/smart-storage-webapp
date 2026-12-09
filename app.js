@@ -233,14 +233,18 @@ function showDetail(item, message = "") {
   renderDetail(message);
 }
 
-function renderDetail(message) {
+function renderDetail(message, {warning = false} = {}) {
   const item = selectedItem;
   const status = itemStatus(item);
   const homeSlot = slotById(item.homeSlotId);
   applyItemPhoto(byId("detail-photo"), item.storeId ?? activeStore?.id, item.photoKey);
   byId("detail-title").textContent = item.name;
   byId("detail-meta").textContent = statusLabels[status] + " · 지정 위치 " + (homeSlot?.label ?? "위치 미등록");
-  if (message !== undefined) byId("detail-result").textContent = message;
+  if (message !== undefined) {
+    const result = byId("detail-result");
+    result.textContent = message;
+    result.classList.toggle("is-warning", Boolean(warning && message));
+  }
   byId("item-action").disabled = actionPending;
   byId("item-action").textContent = checkedSlot ? "반납 완료" : status === "available" ? "사용 시작" : "반납 위치 확인";
 }
@@ -420,6 +424,7 @@ function openQr(step, {keepCamera = false} = {}) {
   byId("qr-title").textContent = forSlot ? "반납 위치 QR 스캔" : "물품 QR 스캔";
   byId("qr-value").value = "";
   byId("qr-error").textContent = "";
+  byId("qr-error").classList.remove("is-warning");
   examples.replaceChildren();
   const entries = forSlot ? slots.map((slot) => [slot.id, slot.label]) :
     (step === "find" ? items : [selectedItem])
@@ -474,16 +479,23 @@ async function processGalleryQr(value) {
       const isHome = id === selectedItem.homeSlotId;
       if (isHome) {
         checkedSlot = id;
-      } else {
-        byId("qr-error").textContent = "스캔 기록을 저장하고 있습니다.";
-        await recordEvent(selectedItem, "wrong_slot", id);
-        checkedSlot = null;
+        stopCamera();
+        byId("qr-dialog").close();
+        renderDetail("지정 위치가 맞습니다. 물품을 놓고 반납을 완료해 주세요.");
+        return true;
       }
-      stopCamera();
-      byId("qr-dialog").close();
-      renderDetail(isHome ? "지정 위치가 맞습니다. 물품을 놓고 반납을 완료해 주세요." :
-        "지정 반납 위치는 " + slotById(selectedItem.homeSlotId)?.label + "입니다.");
-      return true;
+      const qrError = byId("qr-error");
+      qrError.classList.remove("is-warning");
+      qrError.textContent = "스캔 기록을 저장하고 있습니다.";
+      await recordEvent(selectedItem, "wrong_slot", id);
+      checkedSlot = null;
+      const homeLabel = slotById(selectedItem.homeSlotId)?.label ?? "지정 위치";
+      qrError.textContent = "오반납 경고: 지정 반납 위치는 " + homeLabel + "입니다. 올바른 위치 QR을 다시 스캔해 주세요.";
+      qrError.classList.add("is-warning");
+      byId("qr-value").value = "";
+      byId("camera-status").textContent = "올바른 반납 위치(" + homeLabel + ") QR을 화면 안에 맞춰 주세요.";
+      renderDetail("오반납 차단: 지정 반납 위치는 " + homeLabel + "입니다. (사용 중 상태 유지)", {warning: true});
+      return false;
     }
     const item = kind === "item" ? items.find((entry) => entry.id === id) : undefined;
     if (!item) throw new Error("이 매장에 등록된 물품 QR을 입력해 주세요.");
