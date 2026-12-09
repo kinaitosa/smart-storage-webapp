@@ -1,24 +1,83 @@
-"use strict";
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { accounts, accountForAlias } from "./accounts.js";
+import { app, auth } from "./firebase-client.js";
+import {
+  confirmBorrower, getMember, getSlots, getStore, getStores, recordCirculation,
+  saveItem, watchHistory, watchItems,
+} from "./firestore-data.js";
 
-const stores = [
-  {id: "workshop", name: "공유 공방 A", category: "공구와 작업 장비", slotLabels: ["A-01", "A-02"], position: "0% 0%"},
-  {id: "garage", name: "레고 카페 B", category: "레고 블록과 조립 세트", slotLabels: ["B-01", "B-02"], position: "0% 100%"},
-  {id: "school-lab", name: "보드게임 카페 C", category: "보드게임과 게임 구성품", slotLabels: ["C-01", "C-02"], position: "100% 0%"},
-];
 const photoPositions = {drill: "0% 0%", hammer: "100% 0%", wrench: "0% 100%", tape: "100% 100%"};
+const storePhotoCatalog = {
+  workshop: {
+    labels: {drill: "전동드릴", hammer: "망치", wrench: "몽키 스패너", tape: "줄자"},
+  },
+  garage: {
+    cover: "images/lego-frozen.jpg",
+    images: {
+      drill: "images/lego-frozen.jpg",
+      hammer: "images/lego-cinderella.jpg",
+      wrench: "images/lego-ninjago.jpg",
+      tape: "images/lego-starwars.jpg",
+    },
+    labels: {drill: "겨울왕국", hammer: "신데렐라", wrench: "닌자고", tape: "스타워즈"},
+  },
+  "school-lab": {
+    cover: "images/board-rummikub.jpg",
+    images: {
+      drill: "images/board-bang.jpg",
+      hammer: "images/board-rummikub.jpg",
+      wrench: "images/board-uno.jpg",
+      tape: "images/board-halligalli.jpg",
+    },
+    labels: {drill: "뱅!", hammer: "루미큐브", wrench: "우노", tape: "할리갈리"},
+  },
+};
+
+function applyPhotoImage(element, imageUrl, fallbackPosition) {
+  if (imageUrl) {
+    element.style.backgroundImage = 'url("' + imageUrl + '")';
+    element.style.backgroundSize = "contain";
+    element.style.backgroundPosition = "center";
+    element.style.backgroundColor = "#ffffff";
+  } else {
+    element.style.backgroundImage = "";
+    element.style.backgroundSize = "";
+    element.style.backgroundColor = "";
+    element.style.backgroundPosition = fallbackPosition;
+  }
+}
+
+function applyItemPhoto(element, storeId, photoKey) {
+  const imageUrl = storePhotoCatalog[storeId]?.images?.[photoKey];
+  applyPhotoImage(element, imageUrl, photoPositions[photoKey] ?? photoPositions.drill);
+}
+
+function applyStorePhoto(element, store) {
+  const coverUrl = storePhotoCatalog[store.id]?.cover;
+  applyPhotoImage(element, coverUrl, store.position ?? "0% 0%");
+}
+
+function renderPhotoOptions(storeId) {
+  const photoSelect = byId("item-photo");
+  if (!photoSelect) return;
+  const labels = storePhotoCatalog[storeId]?.labels ?? storePhotoCatalog.workshop.labels;
+  for (const option of photoSelect.options) {
+    if (labels[option.value]) option.textContent = labels[option.value];
+  }
+}
 const statusLabels = {available: "보관 중", in_use: "사용 중"};
 const eventLabels = {checked_out: "사용 시작", returned: "정상 반납", wrong_slot: "다른 위치 스캔"};
-const inventoryKey = "shared-shelf-inventory-v2";
-const legacyKey = "shared-shelf-preview-v1";
 const byId = (id) => document.getElementById(id);
 const page = document.body.dataset.page;
-const storeFor = (id) => stores.find((store) => store.id === id);
-const slotsFor = (store) => store.slotLabels.map((label, index) => ({
-  id: store.id + "-slot-00" + (index + 1), label,
-}));
-const slotById = (id) => stores.flatMap(slotsFor).find((slot) => slot.id === id);
-let inventory = loadInventory();
+const slotById = (id) => slots.find((slot) => slot.id === id);
+let slots = [];
+let items = [];
 let activeStore;
+let member;
+let editItemId;
+let actionPending = false;
+let scanReady = false;
+const pendingRequests = new Map();
 let currentQrJob;
 let activeFilter = "all";
 let selectedItem;
@@ -32,68 +91,83 @@ let scannerContext;
 let cameraSession = 0;
 let cameraResumeAt = 0;
 
-function defaultItems() {
-  const exampleByStore = [
-    [
-      ["전동드릴", "drill", 0], ["망치", "hammer", 1],
-      ["몽키 스패너", "wrench", 0], ["줄자", "tape", 1],
-    ],
-    [
-      ["전동 드라이버", "drill", 0], ["정비 망치", "hammer", 1],
-      ["조절 렌치", "wrench", 0], ["줄자", "tape", 1],
-    ],
-    [
-      ["실습용 전동드릴", "drill", 0], ["플라스틱 망치", "hammer", 1],
-      ["몽키 스패너", "wrench", 0], ["줄자", "tape", 1],
-    ],
-  ];
-  return stores.flatMap((store, storeIndex) => exampleByStore[storeIndex].map(([name, photo, slotIndex], itemIndex) => ({
-    id: store.id + "-item-00" + (itemIndex + 1),
-    storeId: store.id,
-    name,
-    homeSlotId: slotsFor(store)[slotIndex].id,
-    photoKey: photo,
-    status: "available",
-    events: [],
-  })));
-}
-
-function loadInventory() {
-  try {
-    const stored = localStorage.getItem(inventoryKey);
-    if (stored) {
-      const parsed = JSON.parse(stored);
-      if (Array.isArray(parsed.items)) return parsed;
-    }
-  } catch {}
-  const initial = {items: defaultItems()};
-  try {
-    const legacy = JSON.parse(localStorage.getItem(legacyKey) ?? "{}");
-    for (const item of initial.items.filter((entry) => entry.storeId === "workshop")) {
-      const old = legacy[item.id.replace("workshop-", "")];
-      if (old) {
-        item.status = old.status ?? "available";
-        item.events = Array.isArray(old.events) ? old.events : [];
-      }
-    }
-    localStorage.setItem(inventoryKey, JSON.stringify(initial));
-  } catch {}
-  return initial;
-}
-
-function saveInventory() {
-  try {
-    localStorage.setItem(inventoryKey, JSON.stringify(inventory));
-  } catch {
-    throw new Error("브라우저 저장 공간에 기록하지 못했습니다.");
+function errorMessage(error) {
+  if (!navigator.onLine || ["unavailable", "deadline-exceeded", "auth/network-request-failed"].includes(error.code)) {
+    return "인터넷 연결을 확인한 뒤 다시 시도해 주세요.";
   }
+  if (error.code === "permission-denied") return "이 작업을 할 권한이 없습니다. 계정과 매장을 확인해 주세요.";
+  if (error.code?.startsWith("auth/")) return "로그인하지 못했습니다. 아이디와 비밀번호를 확인해 주세요.";
+  return error.code ? "서버에서 처리하지 못했습니다. 잠시 후 다시 시도해 주세요." : error.message;
+}
+
+function setupLogin(onChange) {
+  const button = byId("account-action");
+  const status = byId("account-status");
+  const dialog = byId("login-dialog");
+  const password = byId("login-password");
+  const form = byId("login-form");
+  let revision = 0;
+  byId("login-close").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => { password.value = ""; });
+  button.addEventListener("click", async () => {
+    if (!auth.currentUser) {
+      byId("login-error").textContent = "";
+      dialog.showModal();
+      return;
+    }
+    try { await signOut(auth); }
+    catch (error) { status.textContent = errorMessage(error); }
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const account = accountForAlias(byId("login-id").value);
+    const errorBox = byId("login-error");
+    if (!account) {
+      errorBox.textContent = "로그인하지 못했습니다. 아이디와 비밀번호를 확인해 주세요.";
+      return;
+    }
+    if (!account.email) {
+      errorBox.textContent = "시연 로그인 계정이 연결되지 않았습니다.";
+      return;
+    }
+    const submit = byId("login-submit");
+    submit.disabled = true;
+    errorBox.textContent = "로그인 중입니다.";
+    try {
+      await signInWithEmailAndPassword(auth, account.email, password.value);
+      dialog.close();
+    } catch (error) {
+      errorBox.textContent = errorMessage(error);
+    } finally {
+      password.value = "";
+      submit.disabled = false;
+    }
+  });
+  onAuthStateChanged(auth, async (user) => {
+    const current = ++revision;
+    member = null;
+    button.textContent = user ? "로그아웃" : "로그인";
+    status.textContent = user ? "계정 권한을 확인하고 있습니다." : "";
+    onChange();
+    if (!user) return;
+    try {
+      const profile = await getMember(user.uid);
+      if (revision !== current) return;
+      if (profile) member = { ...profile, uid: user.uid };
+      const alias = accounts.find((account) => account.email === user.email)?.alias;
+      status.textContent = profile ? (alias || "로그인됨") : "이 계정에 시연 권한이 설정되지 않았습니다.";
+      onChange();
+    } catch (error) {
+      if (revision === current) status.textContent = errorMessage(error);
+    }
+  });
 }
 
 function itemStatus(item) {
   return item.status ?? "available";
 }
 
-function renderStores() {
+function renderStores(stores) {
   const grid = byId("store-grid");
   if (!grid) return;
   grid.replaceChildren();
@@ -103,7 +177,7 @@ function renderStores() {
     link.href = "gallery.html?store=" + encodeURIComponent(store.id);
     const image = document.createElement("span");
     image.className = "store-photo";
-    image.style.backgroundPosition = store.position;
+    applyStorePhoto(image, store);
     const content = document.createElement("span");
     content.className = "store-card-copy";
     const eyebrow = document.createElement("span");
@@ -119,20 +193,10 @@ function renderStores() {
   }
 }
 
-function setActiveStore() {
-  activeStore = storeFor(new URLSearchParams(location.search).get("store"));
-  if (!activeStore) {
-    location.replace("index.html");
-    return false;
-  }
-  return true;
-}
-
 function renderGallery() {
   const gallery = byId("gallery");
   if (!gallery) return;
-  const visible = inventory.items.filter((item) =>
-    item.storeId === activeStore.id && (activeFilter === "all" || itemStatus(item) === activeFilter));
+  const visible = items.filter((item) => activeFilter === "all" || itemStatus(item) === activeFilter);
   gallery.replaceChildren();
   if (!visible.length) {
     const empty = document.createElement("p");
@@ -146,7 +210,7 @@ function renderGallery() {
     tile.className = "item-card";
     const image = document.createElement("span");
     image.className = "product-photo";
-    image.style.backgroundPosition = photoPositions[item.photoKey] ?? photoPositions.drill;
+    applyItemPhoto(image, item.storeId ?? activeStore?.id, item.photoKey);
     const copy = document.createElement("span");
     copy.className = "item-card-copy";
     const name = document.createElement("strong");
@@ -173,24 +237,12 @@ function renderDetail(message) {
   const item = selectedItem;
   const status = itemStatus(item);
   const homeSlot = slotById(item.homeSlotId);
-  byId("detail-photo").style.backgroundPosition = photoPositions[item.photoKey] ?? photoPositions.drill;
+  applyItemPhoto(byId("detail-photo"), item.storeId ?? activeStore?.id, item.photoKey);
   byId("detail-title").textContent = item.name;
   byId("detail-meta").textContent = statusLabels[status] + " · 지정 위치 " + (homeSlot?.label ?? "위치 미등록");
-  byId("detail-result").textContent = message;
+  if (message !== undefined) byId("detail-result").textContent = message;
+  byId("item-action").disabled = actionPending;
   byId("item-action").textContent = checkedSlot ? "반납 완료" : status === "available" ? "사용 시작" : "반납 위치 확인";
-  const rows = (item.events ?? []).map(({type, slotId, createdAt}) => {
-    const row = document.createElement("li");
-    const slot = slotById(slotId);
-    row.textContent = eventLabels[type] + (slot ? " · " + slot.label : "") + " · " +
-      new Date(createdAt).toLocaleString("ko-KR", {dateStyle: "short", timeStyle: "short"});
-    return row;
-  });
-  if (!rows.length) {
-    const row = document.createElement("li");
-    row.textContent = "저장된 기록이 없습니다.";
-    rows.push(row);
-  }
-  byId("history").replaceChildren(...rows);
 }
 
 function isInAppBrowser() {
@@ -198,7 +250,7 @@ function isInAppBrowser() {
 }
 
 function initJsQrScanner() {
-  if (typeof jsQR !== "function") return false;
+  if (typeof window.jsQR !== "function") return false;
   if (!scannerCanvas) scannerCanvas = document.createElement("canvas");
   scannerContext = scannerCanvas.getContext("2d", {willReadFrequently: true});
   return Boolean(scannerContext);
@@ -314,7 +366,7 @@ async function startCamera() {
 
 async function scanCamera(session) {
   if (session !== cameraSession || !cameraStream) return;
-  if (Date.now() < cameraResumeAt) {
+  if (actionPending || Date.now() < cameraResumeAt) {
     cameraFrame = requestAnimationFrame(() => scanCamera(session));
     return;
   }
@@ -346,7 +398,7 @@ async function scanCamera(session) {
       scannerCanvas.height = Math.max(1, Math.round(video.videoHeight * scale));
       scannerContext.drawImage(video, 0, 0, scannerCanvas.width, scannerCanvas.height);
       const frame = scannerContext.getImageData(0, 0, scannerCanvas.width, scannerCanvas.height);
-      value = jsQR(frame.data, frame.width, frame.height, {inversionAttempts: "attemptBoth"})?.data;
+      value = window.jsQR(frame.data, frame.width, frame.height, {inversionAttempts: "attemptBoth"})?.data;
     }
   } catch {
     if (session !== cameraSession) return;
@@ -355,7 +407,7 @@ async function scanCamera(session) {
     return;
   }
   if (value) {
-    const handled = processGalleryQr(value);
+    const handled = await processGalleryQr(value);
     if (session !== cameraSession || !cameraStream) return;
     if (!handled) cameraResumeAt = Date.now() + 1500;
   }
@@ -369,10 +421,10 @@ function openQr(step, {keepCamera = false} = {}) {
   byId("qr-value").value = "";
   byId("qr-error").textContent = "";
   examples.replaceChildren();
-  const entries = forSlot ? slotsFor(activeStore).map((slot) => [slot.id, slot.label]) :
-    (step === "find" ? inventory.items.filter((item) => item.storeId === activeStore.id) : [selectedItem])
+  const entries = forSlot ? slots.map((slot) => [slot.id, slot.label]) :
+    (step === "find" ? items : [selectedItem])
       .map((item) => [item.id, item.name]);
-  for (const [id, label] of entries) {
+  for (const [id, label] of import.meta.env.VITE_FIREBASE_EMULATORS === "true" ? entries : []) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = label + " 예시";
@@ -392,35 +444,39 @@ function openQr(step, {keepCamera = false} = {}) {
   byId("camera-status").textContent = "카메라를 열어 QR을 스캔합니다.";
   startCamera();
 }
-function recordEvent(item, type, status, slotId = null) {
-  const latest = loadInventory();
-  const currentItem = latest.items.find((entry) => entry.id === item.id);
-  const expectedStatus = type === "checked_out" ? "available" : "in_use";
-  if (!currentItem || itemStatus(currentItem) !== expectedStatus) {
-    inventory = latest;
-    throw new Error("물품 상태가 변경됐습니다. 현재 상태를 다시 확인해 주세요.");
+
+async function recordEvent(item, type, slotId = null) {
+  if (!navigator.onLine) throw new Error("인터넷 연결을 확인한 뒤 다시 시도해 주세요.");
+  const uid = member?.uid;
+  if (!uid) throw new Error("로그인 후 다시 시도해 주세요.");
+  const key = JSON.stringify([uid, activeStore.id, item.id, item.lastRequestId, type, slotId]);
+  if (!pendingRequests.has(key)) pendingRequests.set(key, crypto.randomUUID());
+  try {
+    await recordCirculation(activeStore.id, item.id, uid, type, slotId, pendingRequests.get(key));
+    pendingRequests.delete(key);
+  } catch (error) {
+    if (error.code === "permission-denied" || !error.code) pendingRequests.delete(key);
+    throw error;
   }
-  currentItem.status = status;
-  currentItem.events = [{type, slotId, createdAt: new Date().toISOString()}, ...(currentItem.events ?? [])].slice(0, 10);
-  inventory = latest;
-  saveInventory();
-  selectedItem = currentItem;
-  renderGallery();
 }
 
-function processGalleryQr(value) {
+async function processGalleryQr(value) {
+  if (actionPending || !byId("qr-dialog").open) return false;
   const match = /^shelf:v1:(item|slot):([a-z0-9-]+)$/.exec(value.trim());
+  actionPending = true;
+  byId("qr-submit").disabled = true;
   try {
     if (!match) throw new Error("등록된 물품 또는 위치 QR 문자열을 입력해 주세요.");
     const [, kind, id] = match;
     if (scanStep === "return-slot") {
-      const slot = kind === "slot" ? slotsFor(activeStore).find((entry) => entry.id === id) : undefined;
+      const slot = kind === "slot" ? slotById(id) : undefined;
       if (!slot) throw new Error("이 매장에 등록된 반납 위치 QR을 입력해 주세요.");
       const isHome = id === selectedItem.homeSlotId;
       if (isHome) {
         checkedSlot = id;
       } else {
-        recordEvent(selectedItem, "wrong_slot", "in_use", id);
+        byId("qr-error").textContent = "스캔 기록을 저장하고 있습니다.";
+        await recordEvent(selectedItem, "wrong_slot", id);
         checkedSlot = null;
       }
       stopCamera();
@@ -429,8 +485,7 @@ function processGalleryQr(value) {
         "지정 반납 위치는 " + slotById(selectedItem.homeSlotId)?.label + "입니다.");
       return true;
     }
-    const item = kind === "item" ? inventory.items.find((entry) =>
-      entry.id === id && entry.storeId === activeStore.id) : undefined;
+    const item = kind === "item" ? items.find((entry) => entry.id === id) : undefined;
     if (!item) throw new Error("이 매장에 등록된 물품 QR을 입력해 주세요.");
     if (scanStep === "find") {
       stopCamera();
@@ -443,15 +498,20 @@ function processGalleryQr(value) {
       openQr("return-slot", {keepCamera: true});
       return true;
     }
-    recordEvent(item, "checked_out", "in_use");
+    byId("qr-error").textContent = "사용 시작을 저장하고 있습니다.";
+    await recordEvent(item, "checked_out");
     stopCamera();
     byId("qr-dialog").close();
     renderDetail("사용 시작을 기록했습니다.");
     return true;
   } catch (error) {
-    byId("qr-error").textContent = error.message;
+    byId("qr-error").textContent = errorMessage(error);
     byId("camera-status").textContent = "QR을 확인하지 못했습니다. 다시 스캔하거나 문자열을 직접 입력해 주세요.";
     return false;
+  } finally {
+    actionPending = false;
+    byId("qr-submit").disabled = false;
+    if (byId("detail").open && selectedItem) renderDetail();
   }
 }
 
@@ -459,32 +519,81 @@ function handleGalleryQr(event) {
   event.preventDefault();
   processGalleryQr(byId("qr-value").value);
 }
-function setupGallery() {
-  if (!setActiveStore()) return;
+async function setupGallery() {
+  const storeId = new URLSearchParams(location.search).get("store");
+  if (!storeId || !/^[a-z0-9-]{1,60}$/.test(storeId)) {
+    location.replace("index.html");
+    return;
+  }
+  setupLogin(() => {
+    if (!member) {
+      checkedSlot = null;
+      if (byId("qr-dialog").open && scanStep !== "find") byId("qr-dialog").close();
+    }
+    if (byId("detail").open) renderDetail();
+  });
+  const [store, availableSlots] = await Promise.all([getStore(storeId), getSlots(storeId)]);
+  if (!store) {
+    byId("data-status").textContent = "등록된 매장을 찾을 수 없습니다.";
+    return;
+  }
+  activeStore = store;
+  slots = availableSlots;
   byId("store-name").textContent = activeStore.name;
   byId("store-category").textContent = activeStore.category;
   byId("gallery-title").textContent = activeStore.name;
-  renderGallery();
+  watchItems(storeId, (entries, fromCache) => {
+    if (fromCache && !entries.length && !scanReady) return;
+    scanReady = true;
+    items = entries;
+    byId("scan").disabled = false;
+    byId("data-status").textContent = fromCache ? "서버에 연결 중입니다. 이전에 받은 물품 정보를 표시합니다." : "";
+    renderGallery();
+    if (!byId("detail").open) return;
+    const latest = items.find((item) => item.id === selectedItem.id);
+    if (!latest) return byId("detail").close();
+    if (latest.status !== selectedItem.status && !actionPending) checkedSlot = null;
+    selectedItem = latest;
+    renderDetail();
+  }, (error) => { byId("data-status").textContent = errorMessage(error); });
   byId("scan").addEventListener("click", () => openQr("find"));
   byId("qr-form").addEventListener("submit", handleGalleryQr);
   byId("qr-dialog").addEventListener("close", () => {
     if (!byId("qr-dialog").open) stopCamera();
   });
   byId("retry-camera").addEventListener("click", startCamera);
-  byId("item-action").addEventListener("click", () => {
-    if (checkedSlot) {
-      let message;
-      try {
-        recordEvent(selectedItem, "returned", "available", checkedSlot);
-        message = "반납이 완료됐습니다.";
-      } catch (error) {
-        message = error.message;
-      }
-      checkedSlot = null;
-      renderDetail(message);
+  byId("item-action").addEventListener("click", async () => {
+    if (actionPending) return;
+    if (!auth.currentUser) {
+      byId("login-error").textContent = "";
+      byId("login-dialog").showModal();
       return;
     }
-    openQr(itemStatus(selectedItem) === "available" ? "checkout-item" : "return-item");
+    if (!member || (member.role === "manager" && member.storeId !== activeStore.id)) {
+      renderDetail("이 매장에서 대여·반납할 수 있는 계정으로 로그인해 주세요.");
+      return;
+    }
+    if (itemStatus(selectedItem) === "available" && !checkedSlot) {
+      openQr("checkout-item");
+      return;
+    }
+    actionPending = true;
+    renderDetail(checkedSlot ? "반납을 저장하고 있습니다." : "대여 계정을 확인하고 있습니다.");
+    try {
+      if (checkedSlot) {
+        await recordEvent(selectedItem, "returned", checkedSlot);
+        checkedSlot = null;
+        renderDetail("반납이 완료됐습니다.");
+      } else {
+        await confirmBorrower(activeStore.id, selectedItem.id, member.uid);
+        if (member && byId("detail").open) openQr("return-item");
+      }
+    } catch (error) {
+      renderDetail(errorMessage(error));
+    } finally {
+      actionPending = false;
+      renderDetail();
+    }
   });
   byId("close-detail").addEventListener("click", () => byId("detail").close());
   byId("close-qr").addEventListener("click", () => byId("qr-dialog").close());
@@ -496,15 +605,8 @@ function setupGallery() {
       renderGallery();
     });
   });
-  window.addEventListener("storage", (event) => {
-    if (event.key !== inventoryKey && event.key !== null) return;
-    inventory = loadInventory();
-    renderGallery();
-    if (byId("detail").open && selectedItem) {
-      checkedSlot = null;
-      selectedItem = inventory.items.find((item) => item.id === selectedItem.id) ?? selectedItem;
-      renderDetail("현재 상태를 갱신했습니다.");
-    }
+  window.addEventListener("offline", () => {
+    byId("data-status").textContent = "오프라인입니다. 대여·반납을 저장할 수 없습니다.";
   });
 }
 
@@ -531,7 +633,7 @@ function renderPrintQuantities() {
   const itemHeading = document.createElement("h3");
   itemHeading.textContent = "물품 QR";
   itemGroup.append(itemHeading);
-  for (const item of inventory.items.filter((entry) => entry.storeId === activeStore.id)) {
+  for (const item of items) {
     const slot = slotById(item.homeSlotId);
     itemGroup.append(createQuantityRow(
       "item",
@@ -545,7 +647,7 @@ function renderPrintQuantities() {
   const slotHeading = document.createElement("h3");
   slotHeading.textContent = "반납 위치 QR";
   slotGroup.append(slotHeading);
-  for (const slot of slotsFor(activeStore)) {
+  for (const slot of slots) {
     slotGroup.append(createQuantityRow("slot", slot.id, slot.label, "반납 위치 QR"));
   }
   container.append(itemGroup, slotGroup);
@@ -581,10 +683,10 @@ function collectPrintLabels() {
     const quantity = Math.min(100, Math.max(0, Math.floor(Number(input.value) || 0)));
     const kind = input.dataset.printKind;
     const id = input.dataset.printId;
-    const item = inventory.items.find((entry) => entry.id === id && entry.storeId === activeStore.id);
+    const item = items.find((entry) => entry.id === id);
     const slot = slotById(id);
     if ((kind === "item" && !item) || (kind === "slot" && !slot)) continue;
-    const store = storeFor(activeStore.id);
+    const store = activeStore;
     const label = kind === "item" ? item.name : slot.label;
     const subtitle = kind === "item"
       ? store.name + " · " + (slotById(item.homeSlotId)?.label ?? "위치 미등록")
@@ -686,65 +788,137 @@ function printCurrentQr() {
   printStickerLabels(Array.from({length: quantity}, () => currentQrJob));
 }
 function setupAdmin() {
-  const storeSelect = byId("admin-store");
-  for (const store of stores) {
-    const option = document.createElement("option");
-    option.value = store.id;
-    option.textContent = store.name;
-    storeSelect.append(option);
-  }
-  const requestedStore = new URLSearchParams(location.search).get("store");
-  if (storeFor(requestedStore)) storeSelect.value = requestedStore;
-  activeStore = storeFor(storeSelect.value);
-  storeSelect.addEventListener("change", () => {
-    activeStore = storeFor(storeSelect.value);
-    renderAdmin();
+  const panel = byId("admin-content");
+  const message = byId("admin-message");
+  const access = byId("data-status");
+  const form = byId("item-form");
+  let stopItems;
+  let stopHistory;
+  let session = 0;
+  let history = [];
+  setupLogin(async () => {
+    const version = ++session;
+    stopItems?.();
+    stopHistory?.();
+    panel.hidden = true;
+    if (byId("qr-dialog").open) byId("qr-dialog").close();
+    items = [];
+    history = [];
+    byId("admin-history").replaceChildren();
+    if (member?.role !== "manager") {
+      access.textContent = "담당 매장 관리자 계정으로 로그인해 주세요.";
+      return;
+    }
+    access.textContent = "담당 매장을 불러오고 있습니다.";
+    try {
+      const storeId = member.storeId;
+      const [store, availableSlots] = await Promise.all([getStore(storeId), getSlots(storeId)]);
+      if (version !== session) return;
+      if (!store) throw new Error("담당 매장 정보를 찾을 수 없습니다.");
+      activeStore = store;
+      slots = availableSlots;
+      message.textContent = "";
+      byId("admin-store").textContent = store.name;
+      renderAdmin();
+      resetItemForm();
+      panel.hidden = false;
+      access.textContent = "";
+      stopItems = watchItems(storeId, (entries, fromCache) => {
+        if (version !== session || fromCache) return;
+        items = entries;
+        renderAdminItems();
+        renderPrintQuantities();
+        updatePrintSummary();
+        renderHistory(history);
+      }, (error) => { access.textContent = errorMessage(error); });
+      stopHistory = watchHistory(storeId, (entries) => {
+        if (version !== session) return;
+        history = entries;
+        renderHistory(history);
+      }, (error) => { access.textContent = errorMessage(error); });
+    } catch (error) {
+      if (version === session) access.textContent = errorMessage(error);
+    }
   });
-  byId("item-form").addEventListener("submit", (event) => {
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (member?.role !== "manager" || panel.hidden || form.querySelector("fieldset").disabled) return;
     const name = byId("item-name").value.trim();
     const photoKey = byId("item-photo").value;
     const homeSlotId = byId("item-slot").value;
     if (!name || !slotById(homeSlotId)) return;
-    const sequence = inventory.items.filter((item) => item.storeId === activeStore.id).length + 1;
-    const item = {
-      id: activeStore.id + "-item-" + String(sequence).padStart(3, "0"),
-      storeId: activeStore.id,
-      name,
-      homeSlotId,
-      photoKey,
-      status: "available",
-      events: [],
-    };
-    while (inventory.items.some((entry) => entry.id === item.id)) {
-      const nextSequence = Number(item.id.slice(-3)) + 1;
-      item.id = activeStore.id + "-item-" + String(nextSequence).padStart(3, "0");
-    }
-    inventory.items.push(item);
+    const controls = form.querySelector("fieldset");
+    const editing = editItemId;
+    const version = session;
+    controls.disabled = true;
+    message.textContent = "물품을 저장하고 있습니다.";
     try {
-      saveInventory();
+      if (!navigator.onLine) throw new Error("인터넷에 연결한 뒤 다시 시도해 주세요.");
+      const id = await saveItem(activeStore.id, editing, { name, homeSlotId, photoKey });
+      if (version !== session) return;
+      resetItemForm();
+      message.textContent = editing ? "물품 정보를 수정했습니다." : "물품을 등록했습니다. QR 라벨을 인쇄해 부착하세요.";
+      if (!editing) issueQr("item", id, name, homeSlotId);
     } catch (error) {
-      inventory.items.pop();
-      byId("admin-message").textContent = error.message;
-      return;
+      if (version === session) message.textContent = errorMessage(error);
+    } finally {
+      controls.disabled = false;
     }
-    byId("item-name").value = "";
-    byId("admin-message").textContent = "물품을 등록했습니다. QR 라벨을 인쇄해 부착하세요.";
-    renderAdmin();
-    issueQr("item", item.id, item.name);
   });
+  byId("item-cancel").addEventListener("click", resetItemForm);
   byId("close-qr").addEventListener("click", () => byId("qr-dialog").close());
   byId("print-qr").addEventListener("click", printCurrentQr);
   byId("qr-print-quantity").addEventListener("input", updateQrQuantitySummary);
   byId("print-batch").addEventListener("click", printSelectedStickers);
   document.querySelectorAll("[data-print-setting]").forEach((input) => input.addEventListener("input", updatePrintSummary));
-  renderAdmin();
+  window.addEventListener("offline", () => {
+    access.textContent = "오프라인입니다. 변경 사항을 저장할 수 없습니다.";
+  });
+  window.addEventListener("online", () => { if (!panel.hidden) access.textContent = ""; });
+}
+
+function resetItemForm() {
+  editItemId = null;
+  byId("item-form").reset();
+  byId("item-slot").disabled = false;
+  byId("item-submit").textContent = "물품 등록";
+  byId("item-cancel").hidden = true;
+}
+
+function editItem(item) {
+  if (byId("item-form").querySelector("fieldset").disabled) return;
+  editItemId = item.id;
+  byId("item-name").value = item.name;
+  byId("item-photo").value = item.photoKey;
+  byId("item-slot").value = item.homeSlotId;
+  byId("item-slot").disabled = item.status === "in_use";
+  byId("item-submit").textContent = "수정 저장";
+  byId("item-cancel").hidden = false;
+  byId("item-name").focus();
+}
+
+function renderHistory(events) {
+  const rows = events.map((event) => {
+    const row = document.createElement("li");
+    const item = items.find((entry) => entry.id === event.itemId);
+    const slot = slotById(event.slotId);
+    row.textContent = [item?.name || event.itemId, eventLabels[event.type], slot?.label, event.userId,
+      event.createdAt?.toDate().toLocaleString("ko-KR")].filter(Boolean).join(" · ");
+    return row;
+  });
+  if (!rows.length) {
+    const row = document.createElement("li");
+    row.textContent = "저장된 기록이 없습니다.";
+    rows.push(row);
+  }
+  byId("admin-history").replaceChildren(...rows);
 }
 
 function renderAdmin() {
+  renderPhotoOptions(activeStore?.id);
   const slotSelect = byId("item-slot");
   slotSelect.replaceChildren();
-  for (const slot of slotsFor(activeStore)) {
+  for (const slot of slots) {
     const option = document.createElement("option");
     option.value = slot.id;
     option.textContent = slot.label;
@@ -759,8 +933,7 @@ function renderAdmin() {
 function renderAdminItems() {
   const list = byId("admin-items");
   list.replaceChildren();
-  const entries = inventory.items.filter((item) => item.storeId === activeStore.id);
-  for (const item of entries) {
+  for (const item of items) {
     const row = document.createElement("article");
     row.className = "admin-row";
     const description = document.createElement("span");
@@ -776,10 +949,18 @@ function renderAdminItems() {
     button.type = "button";
     button.textContent = "QR 발급";
     button.addEventListener("click", () => issueQr("item", item.id, item.name));
-    row.append(description, button);
+    const edit = document.createElement("button");
+    edit.className = "secondary-button";
+    edit.type = "button";
+    edit.textContent = "수정";
+    edit.addEventListener("click", () => editItem(item));
+    const actions = document.createElement("div");
+    actions.className = "admin-actions";
+    actions.append(edit, button);
+    row.append(description, actions);
     list.append(row);
   }
-  if (!entries.length) {
+  if (!items.length) {
     const empty = document.createElement("p");
     empty.className = "empty-state";
     empty.textContent = "등록된 물품이 없습니다.";
@@ -790,7 +971,7 @@ function renderAdminItems() {
 function renderAdminSlots() {
   const list = byId("admin-slots");
   list.replaceChildren();
-  for (const slot of slotsFor(activeStore)) {
+  for (const slot of slots) {
     const row = document.createElement("article");
     row.className = "admin-row";
     const description = document.createElement("strong");
@@ -805,14 +986,13 @@ function renderAdminSlots() {
   }
 }
 
-function issueQr(kind, id, label) {
+function issueQr(kind, id, label, homeSlotId) {
   const dialog = byId("qr-dialog");
   const codeBox = byId("qr-code");
   const payload = "shelf:v1:" + kind + ":" + id;
-  const store = storeFor(activeStore.id);
-  const item = kind === "item" ? inventory.items.find((entry) => entry.id === id) : undefined;
-  const slot = slotById(id);
-  const homeSlot = item ? slotById(item.homeSlotId) : undefined;
+  const store = activeStore;
+  const item = kind === "item" ? items.find((entry) => entry.id === id) : undefined;
+  const homeSlot = slotById(homeSlotId || item?.homeSlotId);
   currentQrJob = {
     payload,
     name: label,
@@ -834,9 +1014,24 @@ function issueQr(kind, id, label) {
   }
   if (!dialog.open) dialog.showModal();
 }
-if (page === "stores") renderStores();
-if (page === "gallery") setupGallery();
-if (page === "admin") setupAdmin();
+async function showStores() {
+  const stores = await getStores();
+  renderStores(stores);
+  byId("data-status").textContent = stores.length ? "" : "등록된 매장이 없습니다.";
+}
+
+function showLoadError(error) {
+  byId("data-status").textContent = errorMessage(error);
+}
+
+if (!app) {
+  byId("data-status").textContent = "Firebase 연결 설정이 필요합니다.";
+  if (byId("account-action")) byId("account-action").disabled = true;
+} else {
+  if (page === "stores") showStores().catch(showLoadError);
+  if (page === "gallery") setupGallery().catch(showLoadError);
+  if (page === "admin") setupAdmin();
+}
 
 
 

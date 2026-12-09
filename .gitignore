@@ -1,5 +1,7 @@
 .firebase/
 node_modules/
+dist/
+demo-members.local.json
 firebase-debug.log
 firestore-debug.log
 ui-debug.log
